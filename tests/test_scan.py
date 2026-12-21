@@ -172,6 +172,31 @@ class ScanTests(HomeCase):
         hoisted = next(d for d in facts["debris"] if d["path"] == str(mono / "node_modules"))
         self.assertEqual(hoisted["state"], "active")
 
+    def test_deep_in_place_edit_keeps_checkout_and_build_active(self):
+        for git_kind in ("dir", "file"):
+            with self.subTest(git=git_kind):
+                dev = self.home / git_kind / "Developer"
+                repo = dev / "org" / "repo"
+                if git_kind == "dir":
+                    write(repo / ".git" / "HEAD", content=b"ref", age_days=90)
+                    age(repo / ".git", 90)
+                else:
+                    write(repo / ".git", content=b"gitdir: x", age_days=90)
+                write(repo / "node_modules" / "dep" / "x.js", size=10, age_days=90)
+                edit = write(repo / "packages" / "app" / "src" / "features" / "auth" / "edit.ts", size=10, age_days=90)
+                parts = ["packages", "app", "src", "features", "auth"]
+                for i in range(len(parts), 0, -1):
+                    age(repo.joinpath(*parts[:i]), 90)
+                for d in ("node_modules/dep", "node_modules", "", "..", "../.."):
+                    age(repo / d, 90)
+                age(edit, 0)  # in-place edit today: no parent folder mtime changes
+                facts = scan.run_sweep(scan.Config(home=self.home, roots=[dev]), now=self.now)
+                self.assertTrue(facts["complete"]["projects"])
+                nm = next(d for d in facts["debris"] if d["path"] == str(repo / "node_modules"))
+                self.assertEqual(nm["state"], "active")
+                if git_kind == "file":
+                    self.assertEqual(facts["linked_checkouts"], [{"path": str(repo), "state": "active"}])
+
     def test_hard_links_scoped_per_measured_folder(self):
         dev = self.home / "Developer"
         a = write(dev / "one" / "node_modules" / "a.bin", size=1024 * 1024)

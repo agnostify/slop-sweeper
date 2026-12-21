@@ -93,7 +93,6 @@ class Config:
     home: Path
     roots: list[Path]
     stale_days: int = 30
-    max_depth: int = 6
     max_entries: int = 600_000
     max_seconds: float = 120.0
     exclude: list[Path] = field(default_factory=list)
@@ -262,16 +261,16 @@ class Sweeper:
         debris: list[dict] = []
         worktrees: list[dict] = []
         complete_walk = True
-        # stack items: (path, depth, nearest project or None)
-        stack: list[tuple[str, int, _Project | None]] = [(str(root), 0, None)]
+        # stack items: (path, nearest project or None)
+        stack: list[tuple[str, _Project | None]] = [(str(root), None)]
         while stack:
             if self.budget.exhausted:
                 complete_walk = False
-                for _, _, pending in stack:
+                for _, pending in stack:
                     if pending is not None:
                         pending.activity = self.now
                 break
-            path, depth, owner = stack.pop()
+            path, owner = stack.pop()
             entries, complete = self._scandir(path)
             if entries is None:
                 complete_walk = False
@@ -324,8 +323,7 @@ class Sweeper:
                     continue
                 if e.name.startswith("."):
                     continue
-                if depth + 1 <= self.cfg.max_depth:
-                    stack.append((e.path, depth + 1, here))
+                stack.append((e.path, here))
         # A nested package's edits keep its ancestors (a monorepo root and its hoisted
         # node_modules) active. Children are always listed after their parents.
         for p in reversed(projects):
