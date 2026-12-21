@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 import shutil
 import tempfile
@@ -9,7 +11,7 @@ DAY = 86400
 CANARY = "SYNTHETIC_CONTENT_MARKER"
 
 
-def write(path: Path, size: int = 0, age_days: float = 0, content: bytes = b"", now: float = None):
+def write(path: Path, size: int = 0, age_days: float = 0, content: bytes = b"", now: float | None = None):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "wb") as f:
         if content:
@@ -20,7 +22,7 @@ def write(path: Path, size: int = 0, age_days: float = 0, content: bytes = b"", 
     return path
 
 
-def age(path: Path, days: float, now: float = None):
+def age(path: Path, days: float, now: float | None = None):
     t = (now or time.time()) - days * DAY
     os.utime(path, (t, t), follow_symlinks=False)
 

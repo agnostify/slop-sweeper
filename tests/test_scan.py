@@ -5,9 +5,9 @@ import os
 import unittest
 from unittest import mock
 
-from slop_sweeper import report, scan
-
 from helpers import CANARY, HomeCase, write
+
+from slop_sweeper import report, scan
 
 
 class ScanTests(HomeCase):

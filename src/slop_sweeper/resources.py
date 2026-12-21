@@ -9,12 +9,12 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Optional
 
 PS = "/bin/ps"
 SYSCTL = "/usr/sbin/sysctl"
 
-Runner = Callable[[List[str]], Optional[str]]
+Runner = Callable[[list[str]], Optional[str]]
 
 PRESSURE_LEVELS = {1: "normal", 2: "warn", 4: "critical"}
 CPU_HOG_PCT = 50.0
@@ -23,7 +23,7 @@ MEM_HOG_MIN_BYTES = 1536 * 1024 * 1024
 _NAME_OK = re.compile(r"[^A-Za-z0-9._+\- ]")
 
 
-def default_runner(cmd: List[str]) -> Optional[str]:
+def default_runner(cmd: list[str]) -> str | None:
     try:
         out = subprocess.run(
             cmd, capture_output=True, text=True, errors="replace", timeout=15, check=False,
@@ -40,12 +40,12 @@ def clean_name(raw: str) -> str:
     return name or "unknown"
 
 
-def _sysctl(run: Runner, key: str) -> Optional[str]:
+def _sysctl(run: Runner, key: str) -> str | None:
     out = run([SYSCTL, "-n", key])
     return out.strip() if out else None
 
 
-def _parse_swap_used(text: Optional[str]) -> Optional[int]:
+def _parse_swap_used(text: str | None) -> int | None:
     if not text:
         return None
     m = re.search(r"used\s*=\s*([\d.]+)([KMG])", text)
@@ -55,24 +55,24 @@ def _parse_swap_used(text: Optional[str]) -> Optional[int]:
     return int(float(m.group(1)) * mult)
 
 
-def _parse_load(text: Optional[str]) -> Optional[float]:
+def _parse_load(text: str | None) -> float | None:
     if not text:
         return None
     m = re.search(r"[\d.]+", text)
     return float(m.group(0)) if m else None
 
 
-def _int(text: Optional[str]) -> Optional[int]:
+def _int(text: str | None) -> int | None:
     try:
         return int(text) if text else None
     except ValueError:
         return None
 
 
-def sample(run: Runner = default_runner) -> Dict:
+def sample(run: Runner = default_runner) -> dict:
     mem_total = _int(_sysctl(run, "hw.memsize"))
     level = _int(_sysctl(run, "kern.memorystatus_vm_pressure_level"))
-    result: Dict = {
+    result: dict = {
         "available": False,
         "memory_total": mem_total,
         "pressure": PRESSURE_LEVELS.get(level or 0),
@@ -87,7 +87,7 @@ def sample(run: Runner = default_runner) -> Dict:
     out = run([PS, "-axo", "pid=,pcpu=,rss=,comm="])
     if not out:
         return result
-    agg: Dict[str, Dict] = {}
+    agg: dict[str, dict] = {}
     for line in out.splitlines():
         parts = line.split(None, 3)
         if len(parts) < 4 or parts[0] == str(os.getpid()):

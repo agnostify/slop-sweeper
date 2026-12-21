@@ -2,9 +2,9 @@ import os
 import plistlib
 import unittest
 
-from slop_sweeper import schedule
-
 from helpers import HomeCase
+
+from slop_sweeper import schedule
 
 ENTRY = "/opt/tools/slop-sweeper/bin/slop-sweeper"
 

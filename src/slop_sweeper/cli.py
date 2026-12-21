@@ -7,10 +7,19 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import List, Optional
 
-from . import __version__, report as rpt, resources, scan, schedule, skill
-from .state import LockBusy, ScanLock, StateError, ensure_private_dir, read_json, state_dir, symlink_in_path, write_json
+from . import __version__, resources, scan, schedule, skill
+from . import report as rpt
+from .state import (
+    LockBusy,
+    ScanLock,
+    StateError,
+    ensure_private_dir,
+    read_json,
+    state_dir,
+    symlink_in_path,
+    write_json,
+)
 
 EXIT_OK, EXIT_ERR, EXIT_USAGE, EXIT_BUSY = 0, 1, 2, 3
 
@@ -19,7 +28,7 @@ def _home() -> Path:
     return Path.home()
 
 
-def _roots(home: Path, given: Optional[List[str]]) -> List[Path]:
+def _roots(home: Path, given: list[str] | None) -> list[Path]:
     if given:
         return [Path(r).expanduser().absolute() for r in given]
     return [home / r for r in scan.DEFAULT_PROJECT_ROOTS]
@@ -150,7 +159,7 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version")):
         argv.insert(0, "scan")

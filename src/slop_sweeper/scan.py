@@ -15,7 +15,6 @@ import stat
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
 
 from .state import symlink_in_path
 
@@ -92,12 +91,12 @@ class Budget:
 @dataclass
 class Config:
     home: Path
-    roots: List[Path]
+    roots: list[Path]
     stale_days: int = 30
     max_depth: int = 6
     max_entries: int = 600_000
     max_seconds: float = 120.0
-    exclude: List[Path] = field(default_factory=list)
+    exclude: list[Path] = field(default_factory=list)
 
 
 @dataclass
@@ -109,7 +108,7 @@ class _Project:
 
 
 class Sweeper:
-    def __init__(self, cfg: Config, now: Optional[float] = None):
+    def __init__(self, cfg: Config, now: float | None = None):
         self.cfg = cfg
         self.now = now if now is not None else time.time()
         # Agent folders and sessions get their own half of the budget first, so a big
@@ -119,7 +118,7 @@ class Sweeper:
         self.skipped = 0
         self.symlinks = 0
         self.truncated_dirs = 0
-        self.seen_inodes: Set[Tuple[int, int]] = set()
+        self.seen_inodes: set[tuple[int, int]] = set()
         self.exclude = {os.path.abspath(p) for p in cfg.exclude}
         self.exclude.add(os.path.abspath(cfg.home / "Library"))
         self.exclude.add(os.path.abspath(cfg.home / ".Trash"))
@@ -137,10 +136,10 @@ class Sweeper:
         return path.is_dir()
 
     # ---- helpers -------------------------------------------------------
-    def _scandir(self, path: str) -> Tuple[Optional[List[os.DirEntry]], bool]:
+    def _scandir(self, path: str) -> tuple[list[os.DirEntry] | None, bool]:
         """Read at most DIR_ENTRY_CAP entries (and never past the budget).
         Returns (entries or None if unreadable, complete)."""
-        entries: List[os.DirEntry] = []
+        entries: list[os.DirEntry] = []
         complete = True
         try:
             with os.scandir(path) as it:
@@ -156,13 +155,13 @@ class Sweeper:
             self.truncated_dirs += 1
         return entries, complete
 
-    def _lstat(self, entry: os.DirEntry) -> Optional[os.stat_result]:
+    def _lstat(self, entry: os.DirEntry) -> os.stat_result | None:
         try:
             return entry.stat(follow_symlinks=False)
         except OSError:
             return None
 
-    def measure(self, path: str, limit: int = 200_000) -> Dict:
+    def measure(self, path: str, limit: int = 200_000) -> dict:
         """Total apparent size and newest mtime under path, bounded, no symlinks.
         capped=True means the number is a lower bound and must not drive decisions."""
         total, newest, count, capped = 0, 0.0, 0, False
@@ -205,7 +204,7 @@ class Sweeper:
         return "stale"
 
     @staticmethod
-    def _debris_kind(name: str, names: Dict[str, os.DirEntry], path: str, in_project: bool) -> Optional[str]:
+    def _debris_kind(name: str, names: dict[str, os.DirEntry], path: str, in_project: bool) -> str | None:
         if name in DEBRIS_ALWAYS:
             return name
         if name in DEBRIS_IN_PROJECT and in_project:
@@ -220,7 +219,7 @@ class Sweeper:
                 pass
         return None
 
-    def _project_activity(self, path: str, entries: List[os.DirEntry]) -> float:
+    def _project_activity(self, path: str, entries: list[os.DirEntry]) -> float:
         # The folder's own mtime is skipped on purpose: creating build output bumps it.
         newest = 0.0
         git_dir = False
@@ -243,13 +242,13 @@ class Sweeper:
         return newest
 
     # ---- sweeps --------------------------------------------------------
-    def sweep_projects(self, root: Path) -> Tuple[List[_Project], List[Dict], List[Dict], bool]:
-        projects: List[_Project] = []
-        debris: List[Dict] = []
-        worktrees: List[Dict] = []
+    def sweep_projects(self, root: Path) -> tuple[list[_Project], list[dict], list[dict], bool]:
+        projects: list[_Project] = []
+        debris: list[dict] = []
+        worktrees: list[dict] = []
         complete_walk = True
         # stack items: (path, depth, nearest project or None)
-        stack: List[Tuple[str, int, Optional[_Project]]] = [(str(root), 0, None)]
+        stack: list[tuple[str, int, _Project | None]] = [(str(root), 0, None)]
         while stack:
             if self.budget.exhausted:
                 complete_walk = False
@@ -310,7 +309,7 @@ class Sweeper:
                     stack.append((e.path, depth + 1, here))
         return projects, debris, worktrees, complete_walk
 
-    def _sweep_worktree_store(self, store: str, source: str) -> List[Dict]:
+    def _sweep_worktree_store(self, store: str, source: str) -> list[dict]:
         out = []
         entries, _ = self._scandir(store)
         for e in entries or []:
@@ -325,14 +324,14 @@ class Sweeper:
                         "capped": m["capped"], "state": state})
         return out
 
-    def sweep_sessions(self) -> List[Dict]:
+    def sweep_sessions(self) -> list[dict]:
         out = []
         cutoff_old = self.now - self.cfg.stale_days * DAY
         for agent, rel in SESSION_STORES:
             base = self.cfg.home / rel
             if not self._home_path_ok(base):
                 continue
-            rec = {"agent": agent, "path": str(base), "files": 0, "bytes": 0, "old_files": 0,
+            rec: dict = {"agent": agent, "path": str(base), "files": 0, "bytes": 0, "old_files": 0,
                    "old_bytes": 0, "large": [], "complete": True}
             stack = [str(base)]
             while stack:
@@ -362,7 +361,7 @@ class Sweeper:
             out.append(rec)
         return out
 
-    def sweep_agent_dirs(self) -> List[Dict]:
+    def sweep_agent_dirs(self) -> list[dict]:
         out = []
         for label, rel in AGENT_DIRS:
             p = self.cfg.home / rel
@@ -376,9 +375,9 @@ class Sweeper:
         return out
 
 
-def copy_groups(projects: List[_Project]) -> List[Dict]:
+def copy_groups(projects: list[_Project]) -> list[dict]:
     """Projects that look like copies: copy-style names, or the same name in different roots."""
-    groups: Dict[str, List[str]] = {}
+    groups: dict[str, list[str]] = {}
     for p in projects:
         if p.nested:
             continue
@@ -406,7 +405,7 @@ def _root_symlinked(root: Path, home: Path) -> bool:
         return os.path.realpath(root) != os.path.abspath(root)
 
 
-def run_sweep(cfg: Config, now: Optional[float] = None) -> Dict:
+def run_sweep(cfg: Config, now: float | None = None) -> dict:
     """Agent folders, sessions and worktree stores first; project roots second.
 
     `complete` says which sections finished inside their budget. Byte totals from an
@@ -418,7 +417,7 @@ def run_sweep(cfg: Config, now: Optional[float] = None) -> Dict:
     # Phase 1: agent folders (own budget)
     sessions = sw.sweep_sessions()
     sessions_done = all(s["complete"] for s in sessions) and not sw.budget.exhausted
-    worktrees: List[Dict] = []
+    worktrees: list[dict] = []
     for rel in WORKTREE_STORES:
         store = cfg.home / rel
         if sw._home_path_ok(store):
@@ -433,8 +432,8 @@ def run_sweep(cfg: Config, now: Optional[float] = None) -> Dict:
     # Phase 2: project roots (the rest of the budget)
     sw.start_project_phase(started)
     roots_used, roots_missing, roots_symlinked = [], [], []
-    projects: List[_Project] = []
-    debris: List[Dict] = []
+    projects: list[_Project] = []
+    debris: list[dict] = []
     projects_complete = True
     for root in cfg.roots:
         root = Path(os.path.abspath(root))
@@ -445,9 +444,9 @@ def run_sweep(cfg: Config, now: Optional[float] = None) -> Dict:
             roots_missing.append(str(root))
             continue
         roots_used.append(str(root))
-        p, d, w, ok = sw.sweep_projects(root)
+        p, outputs, w, ok = sw.sweep_projects(root)
         projects += p
-        debris += d
+        debris += outputs
         worktrees += w
         projects_complete = projects_complete and ok
     complete["worktrees"] = worktrees_done and not any(w["capped"] for w in worktrees)

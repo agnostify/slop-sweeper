@@ -1,9 +1,9 @@
 import os
 import unittest
 
-from slop_sweeper import report, resources, scan
-
 from helpers import DAY, HomeCase
+
+from slop_sweeper import report, resources, scan
 
 GB = 1024 ** 3
 
@@ -139,7 +139,7 @@ class PrivacyTests(HomeCase):
     def test_partial_or_different_roots_do_not_show_false_growth(self):
         facts = scan.run_sweep(scan.Config(home=self.home, roots=[]), now=self.now)
         base = report.summarize(facts, {}, self.now - DAY)
-        facts["debris"] = [dict(bytes=2 * GB, state="active", capped=False)]
+        facts["debris"] = [{"bytes": 2 * GB, "state": "active", "capped": False}]
         for roots, complete in [(["new"], True), ([], False)]:
             facts["roots"] = roots
             facts["complete"]["projects"] = complete

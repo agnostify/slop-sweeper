@@ -2,9 +2,9 @@ import os
 import stat
 import unittest
 
-from slop_sweeper import skill, state
-
 from helpers import HomeCase
+
+from slop_sweeper import skill, state
 
 
 class StateTests(HomeCase):
@@ -52,10 +52,8 @@ class StateTests(HomeCase):
 
     def test_lock_is_nonblocking(self):
         d = state.ensure_private_dir(state.state_dir(self.home), base=self.home)
-        with state.ScanLock(d):
-            with self.assertRaises(state.LockBusy):
-                with state.ScanLock(d):
-                    pass
+        with state.ScanLock(d), self.assertRaises(state.LockBusy), state.ScanLock(d):
+            pass
         with state.ScanLock(d):
             pass
 

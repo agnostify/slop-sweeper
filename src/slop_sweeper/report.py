@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from typing import Dict, List, Optional
 
 from . import __version__
 from .resources import clean_name
@@ -35,7 +34,7 @@ def count(n: int, noun: str) -> str:
     return f"{n} {noun}" + ("" if n == 1 else "s")
 
 
-def human(n: Optional[float]) -> str:
+def human(n: float | None) -> str:
     if n is None:
         return "?"
     n = float(n)
@@ -69,7 +68,7 @@ def _rec(cat, score, title, evidence, check, locations=None, metrics=None):
 
 # ---- history ------------------------------------------------------------------
 
-def summarize(facts: Dict, res: Dict, now: float) -> Dict:
+def summarize(facts: dict, res: dict, now: float) -> dict:
     """Bounded, path-free summary kept between sweeps for repeat and growth checks."""
     return {
         "ts": now,
@@ -88,12 +87,12 @@ def summarize(facts: Dict, res: Dict, now: float) -> Dict:
     }
 
 
-def trim_history(history: List[Dict], now: float) -> List[Dict]:
+def trim_history(history: list[dict], now: float) -> list[dict]:
     keep = [h for h in history if isinstance(h, dict) and now - h.get("ts", 0) <= HISTORY_DAYS * 86400]
     return keep[-(HISTORY_MAX - 1):]
 
 
-def _baseline(history: List[Dict], now: float, current: Dict) -> Optional[Dict]:
+def _baseline(history: list[dict], now: float, current: dict) -> dict | None:
     """Newest earlier summary that is at least ~a day old."""
     for h in reversed(history):
         if h.get("scope") == current["scope"] and now - h.get("ts", now) >= 20 * 3600:
@@ -103,12 +102,12 @@ def _baseline(history: List[Dict], now: float, current: Dict) -> Optional[Dict]:
 
 # ---- recommendations ----------------------------------------------------------
 
-def build(facts: Dict, res: Dict, history: List[Dict], now: Optional[float] = None) -> Dict:
+def build(facts: dict, res: dict, history: list[dict], now: float | None = None) -> dict:
     """history must not include the current sweep."""
     now = now if now is not None else time.time()
     stale_days = facts["stale_days"]
-    recs: List[Dict] = []
-    notes: List[str] = []
+    recs: list[dict] = []
+    notes: list[str] = []
 
     # Old build output in inactive projects
     stale = sorted((d for d in facts["debris"] if d["state"] == "stale" and not d["capped"]), key=lambda d: -d["bytes"])
@@ -134,7 +133,7 @@ def build(facts: Dict, res: Dict, history: List[Dict], now: Optional[float] = No
     old_bytes = sum(s["old_bytes"] for s in facts["sessions"])
     old_files = sum(s["old_files"] for s in facts["sessions"])
     if old_bytes >= 200 * MB or old_files >= 1000:
-        per_agent: Dict[str, int] = {}
+        per_agent: dict[str, int] = {}
         for s in facts["sessions"]:
             per_agent[s["agent"]] = per_agent.get(s["agent"], 0) + s["old_bytes"]
         split = ", ".join(f"{a} {human(b)}" for a, b in sorted(per_agent.items(), key=lambda x: -x[1]) if b)
@@ -194,7 +193,7 @@ def build(facts: Dict, res: Dict, history: List[Dict], now: Optional[float] = No
                 name = clean_name(name)
                 hits = sum(1 for h in window if name in h.get(key, []))
                 repeat = hits >= REPEAT_MIN
-                row = next((r for r in res["top_cpu" if kind == "CPU" else "top_mem"] if r["name"] == name), {})
+                row: dict = next((r for r in res["top_cpu" if kind == "CPU" else "top_mem"] if r["name"] == name), {})
                 now_txt = f"{row.get('cpu', 0)}% CPU" if kind == "CPU" else human(row.get("mem"))
                 recs.append(_rec(
                     cat, (35 if repeat else 6) + hits * 3,
@@ -286,12 +285,12 @@ def build(facts: Dict, res: Dict, history: List[Dict], now: Optional[float] = No
 
 # ---- rendering ----------------------------------------------------------------
 
-def render_text(report: Dict, report_path: str, limit: int = 7) -> str:
+def render_text(report: dict, report_path: str, limit: int = 7) -> str:
     sw = report["sweep"]
     lines = [
         f"Slop Sweeper {report['version']} - read-only sweep - {report['generated_at']}",
-        f"Scanned {count(len(sw['roots']), 'project root')} and {count(len(sw['agent_dirs']), 'agent folder')}, "
-        f"{sw['entries']:,} entries in {sw['duration_s']}s",
+        (f"Scanned {count(len(sw['roots']), 'project root')} and {count(len(sw['agent_dirs']), 'agent folder')}, "
+        f"{sw['entries']:,} entries in {sw['duration_s']}s"),
         "",
     ]
     recs = report["recommendations"]
@@ -324,7 +323,7 @@ _MEASURES = {"bytes", "projects", "days", "files", "largest_bytes", "copies", "g
              "hits", "samples", "cpu_percent", "growth_bytes"}
 
 
-def render_agent(report: Dict) -> str:
+def render_agent(report: dict) -> str:
     """Use fixed labels and numbers only. Never forward local text or program names."""
     sw = report.get("sweep", {})
     lines = [

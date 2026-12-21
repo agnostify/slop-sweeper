@@ -10,7 +10,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable
+from xml.parsers.expat import ExpatError
 
 from .state import ensure_private_dir, state_dir, symlink_in_path, write_atomic
 
@@ -19,14 +20,14 @@ LAUNCHCTL = "/bin/launchctl"
 MIN_INTERVAL = 15 * 60
 MAX_INTERVAL = 7 * 86400
 
-Runner = Callable[[List[str]], Tuple[int, str]]
+Runner = Callable[[list[str]], tuple[int, str]]
 
 
 class ScheduleError(Exception):
     pass
 
 
-def default_runner(cmd: List[str]) -> Tuple[int, str]:
+def default_runner(cmd: list[str]) -> tuple[int, str]:
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
     except (OSError, subprocess.SubprocessError) as e:
@@ -38,7 +39,7 @@ def plist_path(home: Path) -> Path:
     return home / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 
 
-def parse_spec(spec: str, at: Optional[str] = None) -> Dict:
+def parse_spec(spec: str, at: str | None = None) -> dict:
     """'daily' (calendar, default 09:30), 'hourly', or '<n>m' / '<n>h' intervals."""
     spec = spec.strip().lower()
     if spec == "daily":
@@ -62,14 +63,14 @@ def parse_spec(spec: str, at: Optional[str] = None) -> Dict:
     return {"kind": "interval", "seconds": seconds}
 
 
-def describe(parsed: Dict) -> str:
+def describe(parsed: dict) -> str:
     if parsed["kind"] == "daily":
         return f"daily at {parsed['hour']:02d}:{parsed['minute']:02d}"
     s = parsed["seconds"]
     return "hourly" if s == 3600 else (f"every {s // 3600}h" if s % 3600 == 0 else f"every {s // 60}m")
 
 
-def installed_entry_point(executable: str = None, prefix: str = None, base_prefix: str = None) -> str:
+def installed_entry_point(executable: str | None = None, prefix: str | None = None, base_prefix: str | None = None) -> str:
     """The console script that belongs to the environment running this code.
 
     Only <venv>/bin/slop-sweeper next to the running interpreter is accepted; PATH is never
@@ -98,7 +99,7 @@ def installed_entry_point(executable: str = None, prefix: str = None, base_prefi
     return text
 
 
-def build_plist(entry: str, parsed: Dict, home: Path, roots: List[str]) -> bytes:
+def build_plist(entry: str, parsed: dict, home: Path, roots: list[str]) -> bytes:
     args = [entry, "scan", "--quiet", "--scheduled"]
     for r in roots:
         args += ["--root", r]
@@ -122,7 +123,7 @@ def build_plist(entry: str, parsed: Dict, home: Path, roots: List[str]) -> bytes
     return plistlib.dumps(data)
 
 
-def _read_existing(path: Path) -> Tuple[Optional[bytes], Optional[Dict]]:
+def _read_existing(path: Path) -> tuple[bytes | None, dict | None]:
     try:
         fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError:
@@ -133,12 +134,12 @@ def _read_existing(path: Path) -> Tuple[Optional[bytes], Optional[Dict]]:
         raw = f.read()
     try:
         data = plistlib.loads(raw)
-    except Exception:
+    except (plistlib.InvalidFileException, ExpatError, ValueError, TypeError, OverflowError):
         data = None
     return raw, data if isinstance(data, dict) else None
 
 
-def _is_ours(data: Optional[Dict]) -> bool:
+def _is_ours(data: dict | None) -> bool:
     if not data or data.get("Label") != LABEL:
         return False
     args = data.get("ProgramArguments") or []
@@ -147,7 +148,7 @@ def _is_ours(data: Optional[Dict]) -> bool:
             and args[1:4] == ["scan", "--quiet", "--scheduled"])
 
 
-def describe_plist(data: Dict) -> str:
+def describe_plist(data: dict) -> str:
     if "StartCalendarInterval" in data:
         c = data["StartCalendarInterval"]
         return f"daily at {c.get('Hour', 0):02d}:{c.get('Minute', 0):02d}"
@@ -157,7 +158,7 @@ def describe_plist(data: Dict) -> str:
 
 
 class Scheduler:
-    def __init__(self, home: Path, run: Runner = default_runner, uid: Optional[int] = None,
+    def __init__(self, home: Path, run: Runner = default_runner, uid: int | None = None,
                  sleep: Callable[[float], None] = time.sleep):
         self.home = home
         self.run = run
@@ -186,7 +187,7 @@ class Scheduler:
             line.endswith("/slop-sweeper") and lines[i + 1:i + 4] == ["scan", "--quiet", "--scheduled"]
             for i, line in enumerate(lines))
 
-    def _guard_live_label(self, raw: Optional[bytes]) -> None:
+    def _guard_live_label(self, raw: bytes | None) -> None:
         if raw is None and self.loaded() and not self._orphan_is_ours():
             raise ScheduleError(f"a launchd job named {LABEL} is running that slop-sweeper did not set up; "
                                 "leaving it alone")
@@ -208,7 +209,7 @@ class Scheduler:
         if code != 0 and not self.loaded():
             raise ScheduleError(f"launchctl bootstrap failed: {out}")
 
-    def install(self, parsed: Dict, entry: str, roots: List[str]) -> str:
+    def install(self, parsed: dict, entry: str, roots: list[str]) -> str:
         if not os.path.isabs(entry):
             raise ScheduleError("the scheduled command must be an absolute path")
         self._check_paths()
@@ -251,7 +252,7 @@ class Scheduler:
             return "No schedule was set."
         return "Schedule removed. Manual scans still work."
 
-    def status(self) -> Dict:
+    def status(self) -> dict:
         self._check_paths()
         raw, data = _read_existing(self.path)
         info = {"plist": str(self.path), "installed": raw is not None, "loaded": self.loaded(),

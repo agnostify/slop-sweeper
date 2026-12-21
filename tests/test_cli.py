@@ -1,13 +1,12 @@
 import json
-import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 
-from slop_sweeper import state
-
 from helpers import CANARY, HomeCase
+
+from slop_sweeper import state
 
 SRC = str(Path(__file__).resolve().parent.parent / "src")
 
@@ -16,7 +15,7 @@ class CliTests(HomeCase):
     def run_cli(self, *args):
         env = {"HOME": str(self.home), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "PYTHONPATH": SRC}
         p = subprocess.run([sys.executable, "-m", "slop_sweeper", *args], env=env,
-                           capture_output=True, text=True, timeout=120)
+                           capture_output=True, text=True, timeout=120, check=False)
         self.assertNotIn(CANARY, p.stdout + p.stderr)
         return p
 

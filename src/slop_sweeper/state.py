@@ -8,7 +8,6 @@ import json
 import os
 import stat
 from pathlib import Path
-from typing import Optional
 
 APP = "slop-sweeper"
 
@@ -45,7 +44,7 @@ def symlink_in_path(path: Path, base: Path) -> bool:
     return False
 
 
-def ensure_private_dir(path: Path, base: Optional[Path] = None) -> Path:
+def ensure_private_dir(path: Path, base: Path | None = None) -> Path:
     """Create path (mode 0700). Refuse if it, or any folder between base and it, is a symlink.
 
     base defaults to $HOME when path is inside it.

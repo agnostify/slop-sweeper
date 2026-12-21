@@ -3,14 +3,10 @@
 from __future__ import annotations
 
 import os
+from importlib.resources import files
 from pathlib import Path
 
 from .state import symlink_in_path
-
-try:
-    from importlib.resources import files as _files
-except ImportError:  # pragma: no cover
-    _files = None
 
 SKILL_NAME = "slop-sweeper"
 TARGETS = {
@@ -24,9 +20,7 @@ class SkillError(Exception):
 
 
 def bundled() -> bytes:
-    if _files is not None:
-        return _files("slop_sweeper").joinpath("skill/SKILL.md").read_bytes()
-    return (Path(__file__).parent / "skill" / "SKILL.md").read_bytes()  # pragma: no cover
+    return files("slop_sweeper").joinpath("skill").joinpath("SKILL.md").read_bytes()
 
 
 def destination(home: Path, target: str) -> Path:
