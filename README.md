@@ -1,63 +1,92 @@
-# Slop Sweeper
+# ![Slop Sweeper for macOS](docs/cover.png)
 
-Slop Sweeper shows you what your coding agents left on your Mac and what might be slowing it down.
+**Your coding agent finished the job. What did it leave on your Mac?**
 
-Run it after a long coding session. See which builds have sat untouched for a month and which programs keep using the most memory. Ask your agent to investigate one finding and suggest a fix you can measure.
+Slop Sweeper finds old builds, oversized sessions and programs that keep eating memory. It shows you what to check first without deleting a file.
 
-**You decide what changes.** A sweep leaves your projects and running apps alone. Even an old folder can hold your only copy of a day's work.
+[Run your first sweep](#run-your-first-sweep) · [Ask your agent](#ask-your-agent-to-investigate) · [Schedule](#pick-a-schedule)
+
+![A demo sweep ranks 6 GB of old builds ahead of a 256 MB session and leaves both alone.](docs/scan.png)
+
+*Demo files, real scan. Slop Sweeper flagged 6 GB of old builds for review and left the active project alone.*
 
 ## Run your first sweep
 
-On macOS with [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git installed, run this in Terminal.
+Open **Terminal** on your Mac. With [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/downloads/mac) installed, paste both lines.
 
 ```sh
 uv tool install git+https://github.com/agnostify/slop-sweeper.git@v0.1.0
 slop-sweeper scan
 ```
 
+Start with **What to look at first**. Each finding tells you where to look, why it matters and what to check before changing anything.
+
+<details>
+<summary>Check the install or scan a different folder</summary>
+
+Run `slop-sweeper --version` to check the install.
+
+![The installed command prints slop-sweeper 0.1.0.](docs/version.png)
+
 If your shell can't find the command, run `uv tool update-shell` and open a new Terminal window.
 
-The scanner checks known agent folders and projects in `~/Developer` and `~/Projects`. To check a different project folder, use `--root`.
+The scanner checks known agent folders and projects in `~/Developer` and `~/Projects`. Replace the default project folders with your own using `--root`.
 
 ```sh
 slop-sweeper scan --root ~/Code
 ```
 
-## Read the results
-
-The report ranks findings and suggests a check for each one. A process can use a lot of CPU during a normal build. Look for repeats when the Mac should be idle.
-
-The scanner uses names, sizes and dates. It skips file contents and linked folders. A scan covers up to 600,000 entries and flags partial results. For large collections, scan a smaller project folder. Growth estimates need comparable measurements at least 20 hours apart.
+</details>
 
 ## Ask your agent to investigate
 
-Choose the command for the agent you use.
+Run the command for your agent.
 
 ```sh
+# Claude Code
 slop-sweeper skill install claude
+```
+
+```sh
+# Codex
 slop-sweeper skill install codex
 ```
 
 Open a new session in your project and try this.
 
-> Use Slop Sweeper to find one thing that could speed up my tests. Show me how you'd check it and wait for me before making changes.
+> Use Slop Sweeper to pick one thing to check first. Show me the evidence, suggest a reversible fix and tell me how we'll measure the difference. Wait for me before changing anything.
 
-Preview what the skill will see with `slop-sweeper report --agent`. It leaves out local paths and program names. Your agent may send the summary to its provider. Scheduled sweeps run locally without calling an AI model.
+**Here's what your agent sees.** Run `slop-sweeper report --agent` to preview the summary. Your agent may send it to its provider. The summary leaves out local paths and program names.
+
+![The agent summary from the same demo shows measurements for old builds and large sessions without naming files or projects.](docs/agent.png)
 
 ## Pick a schedule
 
-Sweeps run on demand until you choose a schedule. For a daily check, run these commands.
+Run a sweep whenever you like, or have your Mac check daily at 9:30 a.m. local time.
 
 ```sh
 slop-sweeper schedule daily
-slop-sweeper schedule status
 ```
 
-Daily runs at 9:30 a.m. local time. Use `slop-sweeper schedule daily --at 17:30` to change it. You can also choose `hourly` or an interval from `15m` to `168h`. Interval runs can be missed while your Mac sleeps.
+To choose a different time, run `slop-sweeper schedule daily --at 17:30`. You can also use `hourly` or a custom interval like `30m` or `6h`.
 
-Read the latest results with `slop-sweeper report`. The full report includes local paths and program names. It stays in `~/Library/Application Support/slop-sweeper` with up to 200 summaries from the past 90 days. Keep that folder private.
+Read the latest results with `slop-sweeper report`. Scheduled sweeps run locally without calling an AI model. The full report includes paths and program names. Keep it private.
 
-## Remove Slop Sweeper
+<details>
+<summary>What gets scanned and saved</summary>
+
+Slop Sweeper checks names, sizes and dates. It skips file contents and linked folders. Even an old folder can hold your only copy of a day's work.
+
+Each sweep checks up to 600,000 entries and flags partial results. Sizes are estimates. Growth checks compare measurements at least 20 hours apart. A single CPU or memory reading can't tell you why your Mac is slow.
+
+The latest report and up to 200 summaries from the past 90 days stay in `~/Library/Application Support/slop-sweeper`.
+
+Run `slop-sweeper schedule status` to check your schedule. Custom intervals range from `15m` to `168h`. Your Mac can miss interval runs while asleep.
+
+</details>
+
+<details>
+<summary>Turn off scheduled sweeps or uninstall</summary>
 
 Turn off the schedule before uninstalling the tool.
 
@@ -66,12 +95,18 @@ slop-sweeper schedule off
 uv tool uninstall slop-sweeper
 ```
 
-Saved reports and installed skills stay on your Mac. To remove them too, use Finder to move the following folders to Trash. Only remove skills you installed with Slop Sweeper.
+Saved reports and installed skills stay on your Mac. To remove them too, move the following folders to Trash in Finder. Only remove skills you installed with Slop Sweeper.
 
 * `~/Library/Application Support/slop-sweeper`
 * `~/.claude/skills/slop-sweeper`
 * `~/.agents/skills/slop-sweeper`
 
-## License
+</details>
 
-[MIT](LICENSE) · Agnostify
+## More from Agnostify
+
+Built by [Agnostify](https://agnostify.com) · Free under the [MIT license](LICENSE)
+
+[X](https://x.com/agnostify) · [Instagram](https://www.instagram.com/agnostify.app) · [TikTok](https://www.tiktok.com/@agnostify) · [YouTube](https://www.youtube.com/@agnostifyhq) · [LinkedIn](https://www.linkedin.com/company/agnostify) · [Substack](https://agnostify.substack.com)
+
+**[Join the Agnostify app waitlist](https://agnostify.com/app?join=email)** to get an email when it opens.
