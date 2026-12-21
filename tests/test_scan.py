@@ -5,7 +5,7 @@ import os
 import unittest
 from unittest import mock
 
-from helpers import CANARY, HomeCase, write
+from helpers import CANARY, HomeCase, age, write
 
 from slop_sweeper import report, scan
 
@@ -158,6 +158,87 @@ class ScanTests(HomeCase):
         os.utime(dev / "p" / ".git", (self.now - 90 * 86400,) * 2, follow_symlinks=False)
         facts = scan.run_sweep(scan.Config(home=self.home, roots=[dev]), now=self.now)
         self.assertEqual(facts["debris"][0]["state"], "stale")
+
+    def test_nested_package_edit_keeps_monorepo_root_active(self):
+        dev = self.home / "Developer"
+        mono = dev / "mono"
+        write(mono / "package.json", content=b"{}", age_days=90)
+        write(mono / "node_modules" / "dep" / "x.js", size=10, age_days=90)
+        write(mono / "packages" / "app" / "package.json", content=b"{}", age_days=90)
+        write(mono / "packages" / "app" / "src" / "deep" / "edit.ts", size=10)  # uncommitted edit today
+        for d in ("packages/app/src", "packages/app", "packages", "node_modules/dep", "node_modules"):
+            age(mono / d, 90)
+        facts = scan.run_sweep(scan.Config(home=self.home, roots=[dev]), now=self.now)
+        hoisted = next(d for d in facts["debris"] if d["path"] == str(mono / "node_modules"))
+        self.assertEqual(hoisted["state"], "active")
+
+    def test_hard_links_scoped_per_measured_folder(self):
+        dev = self.home / "Developer"
+        a = write(dev / "one" / "node_modules" / "a.bin", size=1024 * 1024)
+        (dev / "two" / "node_modules").mkdir(parents=True)
+        os.link(a, dev / "two" / "node_modules" / "a.bin")
+        write(dev / "one" / "package.json", content=b"{}")
+        write(dev / "two" / "package.json", content=b"{}")
+        w = write(self.home / ".codex" / "worktrees" / "w" / "f.bin", size=1024 * 1024)
+        os.link(w, self.home / ".codex" / "worktrees" / "w" / "g.bin")
+        facts = scan.run_sweep(scan.Config(home=self.home, roots=[dev]), now=self.now)
+        sizes = sorted(d["bytes"] for d in facts["debris"] if d["kind"] == "node_modules")
+        self.assertEqual(sizes, [1024 * 1024, 1024 * 1024])
+        self.assertEqual(facts["worktrees"][0]["bytes"], 1024 * 1024)
+        codex = next(a for a in facts["agent_dirs"] if a["label"] == "Codex")
+        self.assertEqual(codex["bytes"], 1024 * 1024)
+
+    def test_unreadable_agent_parent_and_root_parent_do_not_abort(self):
+        write(self.home / ".codex" / "sessions" / "s.jsonl", size=10)
+        write(self.home / ".codex" / "worktrees" / "w" / "f", size=10)
+        write(self.home / "locked" / "dev" / "p" / "package.json", content=b"{}")
+        os.chmod(self.home / ".codex", 0)
+        os.chmod(self.home / "locked", 0)
+        facts = scan.run_sweep(scan.Config(home=self.home, roots=[self.home / "locked" / "dev"]), now=self.now)
+        self.assertGreaterEqual(facts["skipped"], 3)
+        self.assertFalse(facts["complete"]["sessions"])
+        self.assertFalse(facts["complete"]["worktrees"])
+        self.assertFalse(facts["complete"]["agent_dirs"])
+        self.assertFalse(facts["complete"]["projects"])
+        self.assertEqual(facts["roots"], [])
+        self.assertTrue(facts["partial"])
+
+    def test_session_skip_does_not_taint_worktrees(self):
+        write(self.home / ".claude" / "projects" / "locked" / "s.jsonl", size=10)
+        os.chmod(self.home / ".claude" / "projects" / "locked", 0)
+        write(self.home / ".codex" / "worktrees" / "w" / "f", size=10)
+        facts = scan.run_sweep(scan.Config(home=self.home, roots=[]), now=self.now)
+        self.assertGreaterEqual(facts["skipped"], 1)
+        self.assertFalse(facts["complete"]["sessions"])
+        self.assertTrue(facts["complete"]["worktrees"])
+
+    def test_project_worktree_store_unreadable_or_capped_marks_incomplete(self):
+        dev = self.home / "Developer"
+        write(dev / "p" / "package.json", content=b"{}")
+        write(dev / "p" / ".claude" / "worktrees" / "w" / "f", size=10)
+        os.chmod(dev / "p" / ".claude" / "worktrees", 0)
+        facts = scan.run_sweep(scan.Config(home=self.home, roots=[dev]), now=self.now)
+        self.assertFalse(facts["complete"]["worktrees"])
+        os.chmod(dev / "p" / ".claude" / "worktrees", 0o700)
+        os.chmod(dev / "p" / ".claude", 0)
+        facts = scan.run_sweep(scan.Config(home=self.home, roots=[dev]), now=self.now)
+        self.assertFalse(facts["complete"]["worktrees"])
+        os.chmod(dev / "p" / ".claude", 0o700)
+        for i in range(12):
+            write(dev / "p" / ".claude" / "worktrees" / f"w{i}" / "f", size=10)
+        with mock.patch.object(scan, "DIR_ENTRY_CAP", 10):
+            facts = scan.run_sweep(scan.Config(home=self.home, roots=[dev]), now=self.now)
+        self.assertFalse(facts["complete"]["worktrees"])
+
+    def test_duplicate_roots_swept_once(self):
+        dev = self.home / "Developer"
+        write(dev / "p" / "package.json", content=b"{}")
+        write(dev / "p" / "node_modules" / "x", size=10)
+        facts = scan.run_sweep(scan.Config(home=self.home, roots=[dev, dev / ".", self.home / "x" / ".." / "Developer"]),
+                               now=self.now)
+        self.assertEqual(facts["roots"], [str(dev)])
+        self.assertEqual(facts["projects"], 1)
+        self.assertEqual(len(facts["debris"]), 1)
 
 
 if __name__ == "__main__":

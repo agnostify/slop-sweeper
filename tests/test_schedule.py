@@ -76,6 +76,7 @@ class ScheduleTests(HomeCase):
         self.assertEqual(data["ProgramArguments"][-2:], ["--root", "/tmp/p"])
         self.assertIn("bootout", self.lc.calls)
         self.assertEqual(s.status()["schedule"], "every 30m")
+        self.assertEqual(s.status()["arguments"][-2:], ["--root", "/tmp/p"])
 
     def test_foreign_plist_refused_and_untouched(self):
         s = self.make()

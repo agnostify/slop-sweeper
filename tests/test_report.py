@@ -89,6 +89,22 @@ class HistoryTests(HomeCase):
         rep = report.build(facts, {"available": False}, [base], now=self.now)
         self.assertFalse([r for r in rep["recommendations"] if r["category"] == "growth"])
 
+    def test_ignore_incomplete_baseline_and_missing_pressure(self):
+        facts = self.facts()
+        old = report.summarize(facts, {}, self.now - 2 * DAY)
+        partial = report.summarize(facts, {}, self.now - DAY)
+        partial["complete"] = dict(partial["complete"], sessions=False)
+        partial["session_bytes"] = 3 * GB
+        facts["sessions"] = [{"bytes": 3 * GB, "old_bytes": 0, "old_files": 0, "large": []}]
+        for h in (old, partial):
+            h.update(resources_sampled=True, pressure="warn")
+        res = resources.sample(fake_ps(HOG))
+        res["pressure"] = None
+        recs = report.build(facts, res, [old, partial], self.now)["recommendations"]
+        titles = {r["category"]: r["title"] for r in recs}
+        self.assertIn("unknown", titles["memory_pressure"])
+        self.assertIn("3.0 GB", titles["growth"])
+
     def test_history_is_bounded_and_path_free(self):
         facts = self.facts()
         hist = [report.summarize(facts, {}, self.now - i * 60) for i in range(500)]

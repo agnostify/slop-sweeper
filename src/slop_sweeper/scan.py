@@ -105,6 +105,7 @@ class _Project:
     activity: float
     git_file: bool  # .git is a file: linked worktree or submodule checkout
     nested: bool
+    parent: _Project | None = None
 
 
 class Sweeper:
@@ -118,7 +119,8 @@ class Sweeper:
         self.skipped = 0
         self.symlinks = 0
         self.truncated_dirs = 0
-        self.seen_inodes: set[tuple[int, int]] = set()
+        self.worktrees_complete = True  # every worktree store was fully listed
+        self.sessions_complete = True  # every session store could be checked
         self.exclude = {os.path.abspath(p) for p in cfg.exclude}
         self.exclude.add(os.path.abspath(cfg.home / "Library"))
         self.exclude.add(os.path.abspath(cfg.home / ".Trash"))
@@ -128,12 +130,24 @@ class Sweeper:
         left_entries = self.cfg.max_entries - self.budget.entries
         self.budget = Budget(max(left_entries, 0), started + self.cfg.max_seconds)
 
-    def _home_path_ok(self, path: Path) -> bool:
-        """True if path is a real folder with no symlink anywhere below $HOME."""
+    def _dir_state(self, path: Path) -> str:
+        """'dir', 'missing' or 'unreadable'. Never raises (Path.is_dir can on Python 3.9)."""
+        try:
+            return "dir" if stat.S_ISDIR(os.stat(path).st_mode) else "missing"
+        except (FileNotFoundError, NotADirectoryError):
+            return "missing"
+        except OSError:
+            self.skipped += 1
+            return "unreadable"
+
+    def _home_path_ok(self, path: Path) -> bool | None:
+        """True if path is a real folder with no symlink anywhere below $HOME,
+        False if missing or symlinked, None if it could not be checked."""
         if symlink_in_path(path, self.cfg.home):
             self.symlinks += 1
             return False
-        return path.is_dir()
+        state = self._dir_state(path)
+        return None if state == "unreadable" else state == "dir"
 
     # ---- helpers -------------------------------------------------------
     def _scandir(self, path: str) -> tuple[list[os.DirEntry] | None, bool]:
@@ -165,6 +179,7 @@ class Sweeper:
         """Total apparent size and newest mtime under path, bounded, no symlinks.
         capped=True means the number is a lower bound and must not drive decisions."""
         total, newest, count, capped = 0, 0.0, 0, False
+        seen_inodes: set[tuple[int, int]] = set()  # hard links count once per measured folder
         stack = [path]
         while stack and not capped:
             entries, complete = self._scandir(stack.pop())
@@ -189,9 +204,9 @@ class Sweeper:
                 elif stat.S_ISREG(st.st_mode):
                     if st.st_nlink > 1:
                         key = (st.st_dev, st.st_ino)
-                        if key in self.seen_inodes:
+                        if key in seen_inodes:
                             continue
-                        self.seen_inodes.add(key)
+                        seen_inodes.add(key)
                     total += st.st_size
         return {"bytes": total, "newest": newest, "capped": capped}
 
@@ -270,7 +285,7 @@ class Sweeper:
             if PROJECT_MARKERS & names.keys():
                 git = names.get(".git")
                 git_file = bool(git is not None and git.is_file(follow_symlinks=False))
-                here = _Project(path, self._project_activity(path, entries), git_file, owner is not None)
+                here = _Project(path, self._project_activity(path, entries), git_file, owner is not None, owner)
                 if not complete:
                     here.activity = self.now  # unknown activity: treat as active, never stale
                 projects.append(here)
@@ -298,8 +313,12 @@ class Sweeper:
                     wt = os.path.join(e.path, "worktrees")
                     try:
                         real_dir = stat.S_ISDIR(os.lstat(wt).st_mode)
+                    except (FileNotFoundError, NotADirectoryError):
+                        real_dir = False
                     except OSError:
                         real_dir = False
+                        self.skipped += 1
+                        self.worktrees_complete = False
                     if real_dir:
                         worktrees.extend(self._sweep_worktree_store(wt, "Claude Code (project)"))
                     continue
@@ -307,11 +326,18 @@ class Sweeper:
                     continue
                 if depth + 1 <= self.cfg.max_depth:
                     stack.append((e.path, depth + 1, here))
+        # A nested package's edits keep its ancestors (a monorepo root and its hoisted
+        # node_modules) active. Children are always listed after their parents.
+        for p in reversed(projects):
+            if p.parent is not None:
+                p.parent.activity = max(p.parent.activity, p.activity)
         return projects, debris, worktrees, complete_walk
 
     def _sweep_worktree_store(self, store: str, source: str) -> list[dict]:
         out = []
-        entries, _ = self._scandir(store)
+        entries, complete = self._scandir(store)
+        if not complete:
+            self.worktrees_complete = False
         for e in entries or []:
             if e.is_symlink():
                 self.symlinks += 1
@@ -329,7 +355,10 @@ class Sweeper:
         cutoff_old = self.now - self.cfg.stale_days * DAY
         for agent, rel in SESSION_STORES:
             base = self.cfg.home / rel
-            if not self._home_path_ok(base):
+            ok = self._home_path_ok(base)
+            if ok is None:
+                self.sessions_complete = False
+            if not ok:
                 continue
             rec: dict = {"agent": agent, "path": str(base), "files": 0, "bytes": 0, "old_files": 0,
                    "old_bytes": 0, "large": [], "complete": True}
@@ -361,18 +390,22 @@ class Sweeper:
             out.append(rec)
         return out
 
-    def sweep_agent_dirs(self) -> list[dict]:
+    def sweep_agent_dirs(self) -> tuple[list[dict], bool]:
         out = []
+        checked = True
         for label, rel in AGENT_DIRS:
             p = self.cfg.home / rel
-            if p.is_symlink():
+            if os.path.islink(p):
                 self.symlinks += 1
                 continue
-            if not p.is_dir():
+            state = self._dir_state(p)
+            if state == "unreadable":
+                checked = False
+            if state != "dir":
                 continue
             m = self.measure(str(p), limit=400_000)
             out.append({"label": label, "path": str(p), "bytes": m["bytes"], "capped": m["capped"]})
-        return out
+        return out, checked
 
 
 def copy_groups(projects: list[_Project]) -> list[dict]:
@@ -416,17 +449,20 @@ def run_sweep(cfg: Config, now: float | None = None) -> dict:
 
     # Phase 1: agent folders (own budget)
     sessions = sw.sweep_sessions()
-    sessions_done = all(s["complete"] for s in sessions) and not sw.budget.exhausted
+    sessions_done = sw.sessions_complete and all(s["complete"] for s in sessions) and not sw.budget.exhausted
     worktrees: list[dict] = []
     for rel in WORKTREE_STORES:
         store = cfg.home / rel
-        if sw._home_path_ok(store):
+        ok = sw._home_path_ok(store)
+        if ok is None:
+            sw.worktrees_complete = False
+        elif ok:
             worktrees += sw._sweep_worktree_store(str(store), rel.split("/")[0].lstrip("."))
-    worktrees_done = not sw.budget.exhausted and not sw.truncated_dirs and not sw.skipped
-    agent_dirs = sw.sweep_agent_dirs()
+    agent_dirs, agent_dirs_checked = sw.sweep_agent_dirs()
     complete = {
         "sessions": sessions_done,
-        "agent_dirs": not any(a["capped"] for a in agent_dirs) and not sw.budget.exhausted,
+        "agent_dirs": agent_dirs_checked and not any(a["capped"] for a in agent_dirs)
+        and not sw.budget.exhausted,
     }
 
     # Phase 2: project roots (the rest of the budget)
@@ -435,12 +471,20 @@ def run_sweep(cfg: Config, now: float | None = None) -> dict:
     projects: list[_Project] = []
     debris: list[dict] = []
     projects_complete = True
+    seen_roots: set[str] = set()
     for root in cfg.roots:
         root = Path(os.path.abspath(root))
+        if str(root) in seen_roots:
+            continue
+        seen_roots.add(str(root))
         if _root_symlinked(root, cfg.home):
             roots_symlinked.append(str(root))
             continue
-        if not root.is_dir():
+        state = sw._dir_state(root)
+        if state == "unreadable":
+            projects_complete = False
+            continue
+        if state != "dir":
             roots_missing.append(str(root))
             continue
         roots_used.append(str(root))
@@ -449,7 +493,7 @@ def run_sweep(cfg: Config, now: float | None = None) -> dict:
         debris += outputs
         worktrees += w
         projects_complete = projects_complete and ok
-    complete["worktrees"] = worktrees_done and not any(w["capped"] for w in worktrees)
+    complete["worktrees"] = sw.worktrees_complete and not any(w["capped"] for w in worktrees)
     complete["projects"] = projects_complete and not any(d["capped"] for d in debris)
 
     for d in debris:

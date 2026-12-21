@@ -259,5 +259,6 @@ class Scheduler:
                 "ours": _is_ours(data), "schedule": None, "program": None}
         if data and info["ours"]:
             info["schedule"] = describe_plist(data)
+            info["arguments"] = data["ProgramArguments"]
             info["program"] = data["ProgramArguments"][0]
         return info

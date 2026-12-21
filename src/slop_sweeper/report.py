@@ -92,10 +92,14 @@ def trim_history(history: list[dict], now: float) -> list[dict]:
     return keep[-(HISTORY_MAX - 1):]
 
 
-def _baseline(history: list[dict], now: float, current: dict) -> dict | None:
-    """Newest earlier summary that is at least ~a day old."""
+def _baseline(history: list[dict], now: float, current: dict, section: str) -> dict | None:
+    """Use the latest comparable sample independently for each section."""
+    required = ("worktrees", "projects") if section == "worktrees" else (section,)
+    if not all(current["complete"].get(k) for k in required):
+        return None
     for h in reversed(history):
-        if h.get("scope") == current["scope"] and now - h.get("ts", now) >= 20 * 3600:
+        if (h.get("scope") == current["scope"] and now - h.get("ts", now) >= 20 * 3600
+                and all(h.get("complete", {}).get(k) for k in required)):
             return h
     return None
 
@@ -205,13 +209,13 @@ def build(facts: dict, res: dict, history: list[dict], now: float | None = None)
                     [],
                     {"hits": hits, "samples": len(window), "cpu_percent" if kind == "CPU" else "bytes": row.get("cpu" if kind == "CPU" else "mem", 0)},
                 ))
-        pressure = res.get("pressure")
+        pressure = res.get("pressure") or "unknown"
         tight = [h for h in window if h.get("pressure") in ("warn", "critical")]
         if pressure in ("warn", "critical") or len(tight) >= 2:
             swap = human(res.get("swap_used"))
             recs.append(_rec(
                 "memory_pressure", (45 if len(tight) >= 2 else 15) + (20 if pressure == "critical" else 0),
-                f"Memory pressure is {pressure or 'normal'} now; tight in {len(tight)} of last {len(window)} sweeps",
+                f"Memory pressure is {pressure} now; tight in {len(tight)} of last {len(window)} sweeps",
                 f"macOS reports memory pressure '{pressure}', swap in use {swap}. Under pressure, agents, "
                 "builds and editors all slow down.",
                 "Close idle agent sessions, browser tabs and dev servers you are not using. Check with: "
@@ -224,19 +228,23 @@ def build(facts: dict, res: dict, history: list[dict], now: float | None = None)
 
     # Growth vs about a day ago
     cur = summarize(facts, res, now)
-    base = _baseline(history, now, cur)
-    if base:
+    compared = False
+    for section, key, label in (
+        ("agent_dirs", "agent_bytes", ""),
+        ("projects", "debris_bytes", "build output"),
+        ("sessions", "session_bytes", "agent sessions"),
+        ("worktrees", "worktree_bytes", "agent worktrees"),
+    ):
+        base = _baseline(history, now, cur, section)
+        if not base:
+            continue
+        compared = True
         days = max(1, round((now - base["ts"]) / 86400))
-        pairs = [("agent_dirs", f"{k} folder", v, base["agent_bytes"].get(k))
-                 for k, v in cur["agent_bytes"].items()]
-        pairs += [("projects", "build output", cur["debris_bytes"], base.get("debris_bytes")),
-                  ("sessions", "agent sessions", cur["session_bytes"], base.get("session_bytes")),
-                  ("worktrees", "agent worktrees", cur["worktree_bytes"], base.get("worktree_bytes"))]
-        for section, label, now_b, then_b in pairs:
-            if then_b is None or not all(h["complete"].get(section) for h in (base, cur)):
-                continue
-            if section == "worktrees" and not all(h["complete"]["projects"] for h in (base, cur)):
-                continue
+        if section == "agent_dirs":
+            pairs = [(f"{k} folder", v, base[key][k]) for k, v in cur[key].items() if k in base[key]]
+        else:
+            pairs = [(label, cur[key], base[key])]
+        for label, now_b, then_b in pairs:
             delta = now_b - then_b
             if delta >= GB or (delta >= 512 * MB and then_b and now_b / then_b >= 1.5):
                 recs.append(_rec(
@@ -248,7 +256,7 @@ def build(facts: dict, res: dict, history: list[dict], now: float | None = None)
                     [],
                     {"growth_bytes": delta, "days": days},
                 ))
-    else:
+    if not compared:
         notes.append("Growth needs two complete sweeps of the same roots at least 20 hours apart.")
 
     if facts["partial"]:
@@ -343,7 +351,7 @@ def render_agent(report: dict) -> str:
         lines.append(f"- [{sev}] {cat}: {', '.join(values)}")
     res = report.get("resources") or {}
     if res.get("available"):
-        pressure = res.get("pressure")
+        pressure = res.get("pressure") or "unknown"
         if pressure not in ("normal", "warn", "critical"):
             pressure = "unknown"
         lines.append(f"memory pressure: {pressure}, swap: {human(res.get('swap_used'))}")

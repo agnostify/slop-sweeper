@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -97,11 +98,13 @@ def cmd_schedule(a) -> int:
         st = s.status()
         if not st["installed"] and not st["loaded"]:
             print("No schedule set. Scans run only when you start them.")
-        elif st["installed"] and not st["ours"]:
+        elif not st["installed"]:
+            print("A job with this name is loaded without a schedule file. Check launchd before changing it.")
+        elif not st["ours"]:
             print(f"A file not made by slop-sweeper is at {st['plist']}; leaving it alone.")
         else:
             print(f"Schedule: {st['schedule'] or 'unknown'}; launchd job {'loaded' if st['loaded'] else 'NOT loaded'}")
-            print(f"Runs: {st['program'] or '?'} scan --quiet --scheduled")
+            print("Runs:", shlex.join(st["arguments"]))
             print(f"Job file: {st['plist']}")
         sd = state_dir(_home())
         latest = read_json(sd / "latest.json") if not symlink_in_path(sd, _home()) and sd.is_dir() else None
