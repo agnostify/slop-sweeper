@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "slop-sweeper"
-version = "0.1.0"
+version = "0.2.0"
 description = "Read-only macOS sweep for AI agent clutter, old build output and repeat resource hogs, with an optional agent skill."
 readme = "README.md"
 license = { text = "MIT" }

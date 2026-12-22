@@ -12,10 +12,16 @@ Slop Sweeper finds old builds, oversized sessions and programs that keep eating 
 
 ## Run your first sweep
 
-Open **Terminal** on your Mac. With [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/downloads/mac) installed, paste both lines.
+Open **Terminal** on your Mac. With [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/downloads/mac), run one scan without installing the command permanently.
 
 ```sh
-uv tool install git+https://github.com/agnostify/slop-sweeper.git@v0.1.0
+uvx --from git+https://github.com/agnostify/slop-sweeper.git@v0.2.0 slop-sweeper scan
+```
+
+The scan saves a private report on your Mac. To run the commands below or schedule scans, install the tool.
+
+```sh
+uv tool install git+https://github.com/agnostify/slop-sweeper.git@v0.2.0
 slop-sweeper scan
 ```
 
@@ -26,7 +32,7 @@ Start with **What to look at first**. Each finding tells you where to look, why 
 
 Run `slop-sweeper --version` to check the install.
 
-![The installed command prints slop-sweeper 0.1.0.](docs/version.png)
+The command should print `slop-sweeper 0.2.0`.
 
 If your shell can't find the command, run `uv tool update-shell` and open a new Terminal window.
 
@@ -37,6 +43,22 @@ slop-sweeper scan --root ~/Code
 ```
 
 </details>
+
+## Share a scan without showing project names
+
+```sh
+slop-sweeper share
+```
+
+This saves `slop-sweeper.png` in the current folder using your last scan. It never uploads the image or replaces a file. Use `slop-sweeper share --output friday.png` to pick a new name.
+
+![Sample scan card with old builds, idle checkouts, session files and repeated resource findings](docs/share.png)
+
+*Example with made-up numbers.* The image shows flagged findings. Partial counts can be low. File sizes are estimates, and an old checkout can still hold your only copy of a fix.
+
+Review the image before posting. It leaves out paths and program names. Keep the full report private.
+
+[See what two coding agents left behind after the same bug fix](docs/disk-test.md)
 
 ## Ask your agent to investigate
 
@@ -51,6 +73,8 @@ slop-sweeper skill install claude
 # Codex
 slop-sweeper skill install codex
 ```
+
+Already using the [Skills CLI](https://skills.sh/docs)? Instead of the built-in skill installer, run `npx skills add agnostify/slop-sweeper` and select your agent. Add `--list` to preview the skill first. You still need the Slop Sweeper command on your Mac.
 
 Open a new session in your project and try this.
 

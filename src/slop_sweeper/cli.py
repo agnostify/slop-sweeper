@@ -1,15 +1,16 @@
-"""Command line: scan (default), report, skill install, schedule."""
+"""Command line: scan (default), report, share graphic, skill install, schedule."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import sys
 import time
 from pathlib import Path
 
-from . import __version__, resources, scan, schedule, skill
+from . import __version__, resources, scan, schedule, share, skill
 from . import report as rpt
 from .state import (
     LockBusy,
@@ -74,6 +75,21 @@ def cmd_report(a) -> int:
         print(json.dumps(report, indent=1, sort_keys=True))
     else:
         sys.stdout.write(rpt.render_text(report, str(latest)))
+    return EXIT_OK
+
+
+def cmd_share(a) -> int:
+    sd = state_dir(_home())
+    latest = sd / "latest.json"
+    if symlink_in_path(sd, _home()) or not os.path.lexists(latest):
+        print("No report yet. Run: slop-sweeper scan", file=sys.stderr)
+        return EXIT_ERR
+    try:
+        report = read_json(latest)
+    except RecursionError:
+        report = None
+    path = share.save(a.output, share.render(share.metrics(report)))
+    print(f"Saved {path}\nFixed labels and totals only. Nothing was uploaded. Check it before you share it.")
     return EXIT_OK
 
 
@@ -148,6 +164,11 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--agent", action="store_true", help="path-free summary safe to give an AI agent")
     rp.set_defaults(func=cmd_report)
 
+    im = sub.add_parser("share", help="save the last report's totals as a PNG on this Mac (no paths or names)")
+    im.add_argument("--output", metavar="PATH",
+                    help=f"new .png file to create (default {share.DEFAULT_NAME} in this folder; never overwrites)")
+    im.set_defaults(func=cmd_share)
+
     sk = sub.add_parser("skill", help="install the bundled agent skill (never overwrites)")
     sk.add_argument("action", choices=["install", "show"])
     sk.add_argument("target", nargs="?", choices=sorted(skill.TARGETS))
@@ -172,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_USAGE
     try:
         return a.func(a)
-    except (schedule.ScheduleError, skill.SkillError, StateError, OSError) as e:
+    except (schedule.ScheduleError, share.ShareError, skill.SkillError, StateError, OSError) as e:
         print(f"slop-sweeper: {e}", file=sys.stderr)
         return EXIT_ERR
     except KeyboardInterrupt:

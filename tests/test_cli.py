@@ -74,7 +74,7 @@ class CliTests(HomeCase):
 
     def test_version(self):
         p = self.run_cli("--version")
-        self.assertEqual(p.stdout.strip(), "slop-sweeper 0.1.0")
+        self.assertEqual(p.stdout.strip(), "slop-sweeper 0.2.0")
 
 
 if __name__ == "__main__":

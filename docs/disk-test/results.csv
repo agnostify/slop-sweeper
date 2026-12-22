@@ -1,0 +1,5 @@
+pair,agent,tests_passed,source_delta_bytes,python_cache_bytes,session_jsonl_bytes
+1,Claude Code,2,-8,1460,591673
+1,Codex,2,-8,0,145301
+2,Claude Code,2,-8,1460,588952
+2,Codex,2,-8,0,145336
